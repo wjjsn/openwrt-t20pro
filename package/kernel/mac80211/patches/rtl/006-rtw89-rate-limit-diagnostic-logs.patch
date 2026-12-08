@@ -1,0 +1,43 @@
+--- a/drivers/net/wireless/realtek/rtw89/debug.c
++++ b/drivers/net/wireless/realtek/rtw89/debug.c
+@@ -4,5 +4,6 @@
+ 
+ #include <linux/hex.h>
++#include <linux/ratelimit.h>
+ #include <linux/vmalloc.h>
+ 
+ #include "coex.h"
+@@ -5595,17 +5596,20 @@
+ void rtw89_debug(struct rtw89_dev *rtwdev, enum rtw89_debug_mask mask,
+ 		 const char *fmt, ...)
+ {
++	static DEFINE_RATELIMIT_STATE(packet_log, HZ, 24);
+ 	struct va_format vaf = {
+ 	.fmt = fmt,
+ 	};
+ 
+ 	va_list args;
+ 
+ 	va_start(args, fmt);
+ 	vaf.va = &args;
+ 
+-	if (rtw89_debug_mask & mask)
++	if ((rtw89_debug_mask & mask) &&
++	    (!(mask & (RTW89_DBG_TXRX | RTW89_DBG_UNEXP | RTW89_DBG_FW)) ||
++	     __ratelimit(&packet_log)))
+ 		dev_printk(KERN_DEBUG, rtwdev->dev, "%pV", &vaf);
+ 
+ 	va_end(args);
+ }
+--- a/drivers/net/wireless/realtek/rtw89/pci.c
++++ b/drivers/net/wireless/realtek/rtw89/pci.c
+@@ -4276,6 +4276,9 @@
+ 		      FIELD_PREP(B_AX_RXTIMER_MATCH_MASK, 2048 / 64);
+ 
+ out:
++	rtw89_debug(rtwdev, RTW89_DBG_HCI,
++		    "PCIe interrupt mitigation: tx_level=%u rx_level=%u value=%#x\n",
++		    tx_tfc_lv, rx_tfc_lv, val);
+ 	rtw89_write32(rtwdev, info->mit_addr, val);
+ }
+ 
